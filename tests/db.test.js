@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
+import { pacificToday } from "../lib/dates.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "tnt-releases-"));
 process.env.SQLITE_PATH = path.join(dir, "tnt.sqlite");
@@ -17,6 +18,10 @@ test("seeds five sample releases once", async () => {
   const titles = first.map((release) => release.title);
   assert.ok(titles.includes("Wetlands"));
   assert.ok(titles.includes("Yellow Line"));
+  const signal = first.find((release) => release.title === "Signal Fire");
+  assert.equal(signal.status, "Ordered");
+  assert.equal(signal.orderDate, "");
+  assert.equal(first.find((release) => release.title === "Wetlands").orderDate, "");
   const again = await db.listReleases();
   assert.equal(again.length, 5);
 });
@@ -42,11 +47,13 @@ test("create, stage change, and delete", async () => {
     notes: "Sample write.",
   });
   assert.equal(created.distributor, "Sub Pop");
+  assert.equal(created.orderDate, pacificToday());
   assert.ok(created.createdAt);
   assert.ok(created.updatedAt);
 
   const moved = await db.updateRelease(created.id, { status: "Advertise" });
   assert.equal(moved.status, "Advertise");
+  assert.equal(moved.orderDate, created.orderDate);
   assert.notEqual(moved.updatedAt, created.updatedAt);
 
   const subPop = await db.listReleases({ distributor: "Sub Pop" });
@@ -54,6 +61,53 @@ test("create, stage change, and delete", async () => {
 
   assert.equal(await db.deleteRelease(created.id), true);
   assert.equal(await db.getRelease(created.id), null);
+});
+
+test("order date can be set, edited, and cleared on its own", async () => {
+  const created = await db.createRelease({
+    title: "Back Room",
+    artist: "Test Press",
+    distributor: "Alliance",
+    format: "LP",
+    streetDate: "",
+    eta: "",
+    qtyOrdered: 1,
+    status: "Watch",
+    notes: "",
+  });
+  assert.equal(created.orderDate, "");
+
+  const dated = await db.updateRelease(created.id, { orderDate: "2026-12-01" });
+  assert.equal(dated.status, "Watch");
+  assert.equal(dated.orderDate, "2026-12-01");
+
+  const ordered = await db.updateRelease(created.id, { status: "Ordered" });
+  assert.equal(ordered.orderDate, "2026-12-01");
+
+  const cleared = await db.updateRelease(created.id, { orderDate: "" });
+  assert.equal(cleared.status, "Ordered");
+  assert.equal(cleared.orderDate, "");
+
+  await db.updateRelease(created.id, { status: "Watch" });
+  const reordered = await db.updateRelease(created.id, { status: "Ordered" });
+  assert.equal(reordered.orderDate, pacificToday());
+
+  const explicit = await db.createRelease({
+    title: "Already In",
+    artist: "Test Press",
+    distributor: "URP",
+    format: "LP",
+    streetDate: "",
+    eta: "",
+    qtyOrdered: 1,
+    status: "Ordered",
+    orderDate: "",
+    notes: "",
+  });
+  assert.equal(explicit.orderDate, "");
+
+  assert.equal(await db.deleteRelease(created.id), true);
+  assert.equal(await db.deleteRelease(explicit.id), true);
 });
 
 test("deleting the samples does not reseed", async () => {
