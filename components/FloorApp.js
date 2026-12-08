@@ -9,6 +9,7 @@ import {
   stageByStatus,
   statusIndex,
 } from "../lib/constants.js";
+import { applyOrderDate, formatOrderLabel } from "../lib/dates.js";
 
 const EMPTY_FORM = {
   title: "",
@@ -17,6 +18,7 @@ const EMPTY_FORM = {
   format: "LP",
   streetDate: "",
   eta: "",
+  orderDate: "",
   qtyOrdered: 1,
   status: "Watch",
   notes: "",
@@ -243,8 +245,11 @@ export default function FloorApp() {
       return;
     }
     const previous = releases;
+    const orderDate = applyOrderDate(release, { status });
     setReleases(sortReleases(releases.map((item) => (
-      item.id === release.id ? { ...item, status, updatedAt: new Date().toISOString() } : item
+      item.id === release.id
+        ? { ...item, status, orderDate, updatedAt: new Date().toISOString() }
+        : item
     ))));
     setSheet(null);
     const response = await fetch(`/api/releases/${release.id}`, {
@@ -284,6 +289,13 @@ export default function FloorApp() {
     setForm((current) => ({ ...current, [key]: value }));
   }
 
+  function chooseStatus(label) {
+    setForm((current) => {
+      if (!current) return current;
+      return { ...current, status: label, orderDate: applyOrderDate(current, { status: label }) };
+    });
+  }
+
   async function saveForm(event) {
     event.preventDefault();
     if (!form) return;
@@ -296,6 +308,7 @@ export default function FloorApp() {
       format: form.format,
       streetDate: form.streetDate,
       eta: form.eta,
+      orderDate: form.orderDate || "",
       qtyOrdered: Number(form.qtyOrdered),
       status: form.status,
       notes: form.notes,
@@ -490,6 +503,7 @@ export default function FloorApp() {
                   <span className="pill quiet">Qty {release.qtyOrdered}</span>
                 </div>
                 <div className="dates">
+                  {release.orderDate ? <span className="pill order">{formatOrderLabel(release.orderDate)}</span> : null}
                   {release.streetDate ? <span className="pill quiet">Street {formatDate(release.streetDate)}</span> : null}
                   {release.eta ? <span className="pill quiet">ETA {formatDate(release.eta)}</span> : null}
                 </div>
@@ -530,7 +544,7 @@ export default function FloorApp() {
           >
             <div className="grab" />
             <h2 id="stage-title">Move stage</h2>
-            <p className="sub">{sheet.artist} — {sheet.title}</p>
+            <p className="sub">{sheet.artist}, {sheet.title}</p>
             <div className="stage-list">
               {STAGES.map((stage, index) => {
                 const current = sheet.status === stage.label;
@@ -618,6 +632,16 @@ export default function FloorApp() {
               <input type="date" value={form.eta || ""} onChange={(event) => updateField("eta", event.target.value)} />
             </label>
             <label>
+              Order date
+              <input type="date" value={form.orderDate || ""} onChange={(event) => updateField("orderDate", event.target.value)} />
+              <span className="field-hint">Filled in with today when you mark this Ordered. You can change it or clear it.</span>
+            </label>
+            {form.orderDate ? (
+              <button className="linkish" type="button" onClick={() => updateField("orderDate", "")}>
+                Clear order date
+              </button>
+            ) : null}
+            <label>
               Qty ordered
               <input
                 type="number"
@@ -639,7 +663,7 @@ export default function FloorApp() {
                     role="radio"
                     aria-checked={form.status === stage.label}
                     className={`stage${form.status === stage.label ? " current" : ""}`}
-                    onClick={() => updateField("status", stage.label)}
+                    onClick={() => chooseStatus(stage.label)}
                   >
                     <span>
                       <strong>{stage.label}</strong>

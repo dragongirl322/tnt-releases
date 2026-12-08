@@ -4,7 +4,9 @@ Phone-first floor board for **TNT Music Edmonds**. Staff track a release from th
 
 **Watch → Ordered → ETA / In transit → Received → On shelf → Advertise**
 
-Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, ETA, qty ordered, status, notes, and created/updated timestamps. Tap a card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (Received, On shelf, or Advertise).
+Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, order date, ETA, qty ordered, status, notes, and created/updated timestamps. Tap a card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (Received, On shelf, or Advertise).
+
+Moving a title to **Ordered** records today's date in Pacific time (America/Los_Angeles). The date stays on the card through ETA, Received, and the later stages. Staff can change it or clear it from Edit, or set it before the status changes. Titles that were already Ordered or further along before this field existed keep a blank date until someone sets one.
 
 ## Deploy on Railway from GitHub
 
@@ -70,5 +72,7 @@ STORE_PIN=2468
 | POST | `/api/releases` | Add a release. |
 | PATCH | `/api/releases/:id` | Edit fields or move the stage. |
 | DELETE | `/api/releases/:id` | Remove a release. |
+
+Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and POST accept that field. A blank `orderDate` clears it. Moving a title to `Ordered` without sending `orderDate` records today's Pacific date. Sending `orderDate` always wins. Later stage changes leave the saved date in place.
 
 When `STORE_PIN` is set, release routes return 401 until the cookie is present.

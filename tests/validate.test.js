@@ -39,6 +39,23 @@ test("partial patch can change only the stage", () => {
   assert.deepEqual(parsed.value, { status: "Received" });
 });
 
+test("order date is optional and can be cleared", () => {
+  const created = parseRelease(sample);
+  assert.equal(created.ok, true);
+  assert.equal(created.value.orderDate, undefined);
+
+  const dated = parseRelease({ orderDate: "2026-12-07" }, { partial: true });
+  assert.equal(dated.ok, true);
+  assert.deepEqual(dated.value, { orderDate: "2026-12-07" });
+
+  const cleared = parseRelease({ orderDate: "" }, { partial: true });
+  assert.equal(cleared.ok, true);
+  assert.deepEqual(cleared.value, { orderDate: "" });
+
+  assert.equal(parseRelease({ orderDate: "2026-02-31" }, { partial: true }).ok, false);
+  assert.equal(parseRelease({ orderDate: "12/07/2026" }, { partial: true }).ok, false);
+});
+
 test("release ids stay url-safe", () => {
   assert.equal(isReleaseId("seed-cedar-salt"), true);
   assert.equal(isReleaseId("../etc"), false);
