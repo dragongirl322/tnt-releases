@@ -24,6 +24,13 @@ test("accepts a full release", () => {
 test("rejects unknown distributors and stages", () => {
   assert.equal(parseRelease({ ...sample, distributor: "Other" }).ok, false);
   assert.equal(parseRelease({ ...sample, status: "Shelved" }).ok, false);
+  assert.equal(parseRelease({ ...sample, status: "In Cart" }).ok, false);
+});
+
+test("In cart is the stage between Watch and Ordered", () => {
+  const parsed = parseRelease({ ...sample, status: "In cart" });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value.status, "In cart");
 });
 
 test("rejects impossible dates and bad quantities", () => {

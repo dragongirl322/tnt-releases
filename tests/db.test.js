@@ -63,6 +63,41 @@ test("create, stage change, and delete", async () => {
   assert.equal(await db.getRelease(created.id), null);
 });
 
+test("In cart sorts after Watch and does not record an order date", async () => {
+  const created = await db.createRelease({
+    title: "Cart Check",
+    artist: "Test Press",
+    distributor: "Alliance",
+    format: "LP",
+    streetDate: "2026-12-20",
+    eta: "",
+    qtyOrdered: 1,
+    status: "In cart",
+    notes: "",
+  });
+  assert.equal(created.status, "In cart");
+  assert.equal(created.orderDate, "");
+  assert.equal(created.distributor, "Alliance");
+
+  const listed = await db.listReleases();
+  const titles = listed.map((release) => release.status);
+  const watchAt = titles.lastIndexOf("Watch");
+  const cartAt = titles.indexOf("In cart");
+  const orderedAt = titles.indexOf("Ordered");
+  assert.ok(watchAt !== -1 && cartAt !== -1 && orderedAt !== -1);
+  assert.ok(watchAt < cartAt);
+  assert.ok(cartAt < orderedAt);
+
+  const filtered = await db.listReleases({ status: "In cart" });
+  assert.ok(filtered.every((release) => release.status === "In cart"));
+  assert.ok(filtered.some((release) => release.id === created.id));
+
+  const ordered = await db.updateRelease(created.id, { status: "Ordered" });
+  assert.equal(ordered.status, "Ordered");
+  assert.equal(ordered.orderDate, pacificToday());
+  assert.equal(await db.deleteRelease(created.id), true);
+});
+
 test("order date can be set, edited, and cleared on its own", async () => {
   const created = await db.createRelease({
     title: "Back Room",
