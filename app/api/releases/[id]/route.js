@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function PATCH(request, context) {
-  const denied = await requireFloor();
+  const denied = await requireFloor(request);
   if (denied) return denied;
 
   const { id } = await context.params;
@@ -25,8 +25,8 @@ export async function PATCH(request, context) {
   }
 }
 
-export async function DELETE(_request, context) {
-  const denied = await requireFloor();
+export async function DELETE(request, context) {
+  const denied = await requireFloor(request);
   if (denied) return denied;
 
   const { id } = await context.params;

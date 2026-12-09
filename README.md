@@ -75,4 +75,4 @@ STORE_PIN=2468
 
 Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and POST accept that field. A blank `orderDate` clears it. Moving a title to `Ordered` without sending `orderDate` records today's Pacific date. Sending `orderDate` always wins. Later stage changes leave the saved date in place.
 
-When `STORE_PIN` is set, release routes return 401 until the cookie is present.
+When `STORE_PIN` is set, release routes return 401 until the session cookie is present or the request sends a matching `X-Store-Pin` header. Vinyl Scout sends `RELEASES_STORE_PIN` as that header. A wrong header uses the same try limit as the login form. The iPad login and the cookie are unchanged.
