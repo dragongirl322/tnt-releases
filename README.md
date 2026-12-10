@@ -2,9 +2,11 @@
 
 Phone-first floor board for **TNT Music Edmonds**. Staff track a release from the moment it is on the radar until it is ready to talk about on the floor.
 
-**Watch → Ordered → ETA / In transit → Received → On shelf → Advertise**
+**Watch → In cart → Ordered → ETA / In transit → Received → On shelf → Advertise**
 
 Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, order date, ETA, qty ordered, status, notes, and created/updated timestamps. Tap a card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (Received, On shelf, or Advertise).
+
+**In cart** means the title is in a distributor cart and the order is not placed yet. The distributor already on the card is that cart: Alliance or URP. Moving a title to In cart does not record an order date.
 
 Moving a title to **Ordered** records today's date in Pacific time (America/Los_Angeles). The date stays on the card through ETA, Received, and the later stages. Staff can change it or clear it from Edit, or set it before the status changes. Titles that were already Ordered or further along before this field existed keep a blank date until someone sets one.
 
@@ -74,5 +76,7 @@ STORE_PIN=2468
 | DELETE | `/api/releases/:id` | Remove a release. |
 
 Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and POST accept that field. A blank `orderDate` clears it. Moving a title to `Ordered` without sending `orderDate` records today's Pacific date. Sending `orderDate` always wins. Later stage changes leave the saved date in place.
+
+`status` is exactly one of `Watch`, `In cart`, `Ordered`, `ETA / In transit`, `Received`, `On shelf`, or `Advertise`. `In cart` does not fill `orderDate`.
 
 When `STORE_PIN` is set, release routes return 401 until the session cookie is present or the request sends a matching `X-Store-Pin` header. Vinyl Scout sends `RELEASES_STORE_PIN` as that header. A wrong header uses the same try limit as the login form. The iPad login and the cookie are unchanged.

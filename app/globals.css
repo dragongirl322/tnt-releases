@@ -180,6 +180,7 @@ button { cursor: pointer; }
 }
 
 .card[data-stage="watch"] { --stage: #8aa4a8; }
+.card[data-stage="cart"] { --stage: #f0a04a; }
 .card[data-stage="ordered"] { --stage: var(--yellow); }
 .card[data-stage="transit"] { --stage: var(--cyan); }
 .card[data-stage="received"] { --stage: #d7a4f5; }

@@ -19,6 +19,15 @@ test("applyOrderDate only fills when entering Ordered", () => {
   assert.equal(applyOrderDate(null, { status: "Ordered" }, now), "2026-12-07");
   assert.equal(applyOrderDate(null, { status: "Ordered", orderDate: "" }, now), "");
   assert.equal(applyOrderDate(null, { status: "Watch" }, now), "");
+  assert.equal(applyOrderDate(null, { status: "In cart" }, now), "");
+  assert.equal(
+    applyOrderDate({ status: "Watch", orderDate: "" }, { status: "In cart" }, now),
+    "",
+  );
+  assert.equal(
+    applyOrderDate({ status: "In cart", orderDate: "" }, { status: "Ordered" }, now),
+    "2026-12-07",
+  );
   assert.equal(
     applyOrderDate({ status: "Watch", orderDate: "" }, { status: "Ordered" }, now),
     "2026-12-07",
