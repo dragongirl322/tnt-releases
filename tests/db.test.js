@@ -207,6 +207,24 @@ test("legacy Advertise stays stored and lists with Advertised", async () => {
   assert.equal(await db.deleteRelease(advertised.id), true);
 });
 
+test("the sample bin-location note is not shown", async () => {
+  const created = await db.createRelease({
+    title: "Bin Note",
+    artist: "Test Press",
+    distributor: "Alliance",
+    format: "LP",
+    streetDate: "",
+    eta: "",
+    qtyOrdered: 1,
+    status: "On shelf",
+    notes: "New arrivals bin, facing the front window.",
+  });
+  assert.equal(created.notes, "");
+  const listed = await db.listReleases();
+  assert.equal(listed.find((release) => release.id === created.id).notes, "");
+  assert.equal(await db.deleteRelease(created.id), true);
+});
+
 test("deleting the samples does not reseed", async () => {
   const all = await db.listReleases();
   for (const release of all) {
