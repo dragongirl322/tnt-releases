@@ -26,14 +26,13 @@ test("seeds five sample releases once", async () => {
   assert.equal(again.length, 5);
 });
 
-test("ready filter is Received or On shelf", async () => {
+test("ready filter is On shelf only", async () => {
   const ready = await db.listReleases({ ready: true });
-  assert.ok(ready.length >= 2);
-  for (const release of ready) {
-    assert.ok(["Received", "On shelf"].includes(release.status));
-  }
-  assert.ok(ready.some((release) => release.status === "Received"));
-  assert.ok(ready.some((release) => release.status === "On shelf"));
+  assert.ok(ready.length >= 1);
+  assert.ok(ready.every((release) => release.status === "On shelf"));
+  const all = await db.listReleases();
+  assert.ok(all.some((release) => release.status === "Received"));
+  assert.ok(ready.every((release) => release.status !== "Received"));
 });
 
 test("create, stage change, and delete", async () => {

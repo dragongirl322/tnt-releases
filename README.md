@@ -4,7 +4,7 @@ Phone-first floor board for **TNT Music Edmonds**. Staff track a release from th
 
 **Watch → In cart → Ordered → ETA / In transit → Received → On shelf → Advertised**
 
-Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, order date, ETA, qty ordered, status, an optional extra month in New Releases, notes, and created/updated timestamps. Change the status from the dropdown on the card, or tap the card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (Received or On shelf).
+Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, order date, ETA, qty ordered, status, an optional extra month in New Releases, notes, and created/updated timestamps. Change the status from the dropdown on the card, or tap the card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (On shelf only).
 
 **On shelf** means the title is ready to advertise. **Advertised** means it has already been advertised, so it does not need another ad. Rows saved as the older label Advertise are left as-is in the database. The board shows them as Advertised, and the Advertised filter includes them.
 
@@ -81,7 +81,7 @@ STORE_PIN=2468
 
 Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and POST accept that field. A blank `orderDate` clears it. Moving a title to `Ordered` without sending `orderDate` records today's Pacific date. Sending `orderDate` always wins. Later stage changes leave the saved date in place.
 
-`status` is `Watch`, `In cart`, `Ordered`, `ETA / In transit`, `Received`, `On shelf`, or `Advertised`. POST and PATCH still accept `Advertise` and store that exact value. `GET /api/releases?status=Advertise` and `?status=Advertised` both return rows stored as either label. `ready=1` is Received or On shelf, so Advertised rows (including ones still stored as Advertise) are left out. `In cart` does not fill `orderDate`.
+`status` is `Watch`, `In cart`, `Ordered`, `ETA / In transit`, `Received`, `On shelf`, or `Advertised`. POST and PATCH still accept `Advertise` and store that exact value. `GET /api/releases?status=Advertise` and `?status=Advertised` both return rows stored as either label. `ready=1` is On shelf only. Received, Advertised, and rows still stored as Advertise are left out. `In cart` does not fill `orderDate`.
 
 `extraMonth` is an optional boolean. `true` makes the move-to-bins date the street date plus 4 months instead of 3. Omitting it on PATCH leaves the saved value. New titles default to `false`.
 
