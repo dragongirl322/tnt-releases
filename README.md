@@ -1,10 +1,14 @@
 # TNT Releases
 
-Phone-first floor board for **TNT Music Edmonds**. Staff track a release from the moment it is on the radar until it is ready to talk about on the floor.
+Phone-first floor board for **TNT Music Edmonds**. Staff track a release from the moment it is on the radar until it has been advertised.
 
-**Watch → In cart → Ordered → ETA / In transit → Received → On shelf → Advertise**
+**Watch → In cart → Ordered → ETA / In transit → Received → On shelf → Advertised**
 
-Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, order date, ETA, qty ordered, status, notes, and created/updated timestamps. Tap a card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (Received, On shelf, or Advertise).
+Each card stores title, artist, distributor (Alliance, URP, or Sub Pop), format, street date, order date, ETA, qty ordered, status, an optional extra month in New Releases, notes, and created/updated timestamps. Change the status from the dropdown on the card, or tap the card to move its stage. Filter by status or distributor, or use the purple **Ready to advertise** filter (Received or On shelf).
+
+**On shelf** means the title is ready to advertise. **Advertised** means it has already been advertised, so it does not need another ad. Rows saved as the older label Advertise are left as-is in the database. The board shows them as Advertised, and the Advertised filter includes them.
+
+A title stays in the New Releases bins until three months after its street date, then it moves to the regular bins. The card shows that date. It is highlighted when the date is within two weeks, and marked to move when the date has arrived or passed. Titles with no street date show a quiet "No street date" line. From Edit, or from the card when the date is close, staff can keep a title in New Releases for one extra month.
 
 **In cart** means the title is in a distributor cart and the order is not placed yet. The distributor already on the card is that cart: Alliance or URP. Moving a title to In cart does not record an order date.
 
@@ -77,6 +81,8 @@ STORE_PIN=2468
 
 Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and POST accept that field. A blank `orderDate` clears it. Moving a title to `Ordered` without sending `orderDate` records today's Pacific date. Sending `orderDate` always wins. Later stage changes leave the saved date in place.
 
-`status` is exactly one of `Watch`, `In cart`, `Ordered`, `ETA / In transit`, `Received`, `On shelf`, or `Advertise`. `In cart` does not fill `orderDate`.
+`status` is `Watch`, `In cart`, `Ordered`, `ETA / In transit`, `Received`, `On shelf`, or `Advertised`. POST and PATCH still accept `Advertise` and store that exact value. `GET /api/releases?status=Advertise` and `?status=Advertised` both return rows stored as either label. `ready=1` is Received or On shelf, so Advertised rows (including ones still stored as Advertise) are left out. `In cart` does not fill `orderDate`.
+
+`extraMonth` is an optional boolean. `true` makes the move-to-bins date the street date plus 4 months instead of 3. Omitting it on PATCH leaves the saved value. New titles default to `false`.
 
 When `STORE_PIN` is set, release routes return 401 until the session cookie is present or the request sends a matching `X-Store-Pin` header. Vinyl Scout sends `RELEASES_STORE_PIN` as that header. A wrong header uses the same try limit as the login form. The iPad login and the cookie are unchanged.

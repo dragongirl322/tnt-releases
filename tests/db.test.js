@@ -26,12 +26,14 @@ test("seeds five sample releases once", async () => {
   assert.equal(again.length, 5);
 });
 
-test("ready filter is Received, On shelf, or Advertise", async () => {
+test("ready filter is Received or On shelf", async () => {
   const ready = await db.listReleases({ ready: true });
   assert.ok(ready.length >= 2);
   for (const release of ready) {
-    assert.ok(["Received", "On shelf", "Advertise"].includes(release.status));
+    assert.ok(["Received", "On shelf"].includes(release.status));
   }
+  assert.ok(ready.some((release) => release.status === "Received"));
+  assert.ok(ready.some((release) => release.status === "On shelf"));
 });
 
 test("create, stage change, and delete", async () => {
@@ -51,8 +53,9 @@ test("create, stage change, and delete", async () => {
   assert.ok(created.createdAt);
   assert.ok(created.updatedAt);
 
-  const moved = await db.updateRelease(created.id, { status: "Advertise" });
-  assert.equal(moved.status, "Advertise");
+  const moved = await db.updateRelease(created.id, { status: "Advertised" });
+  assert.equal(moved.status, "Advertised");
+  assert.equal(moved.extraMonth, false);
   assert.equal(moved.orderDate, created.orderDate);
   assert.notEqual(moved.updatedAt, created.updatedAt);
 
@@ -143,6 +146,66 @@ test("order date can be set, edited, and cleared on its own", async () => {
 
   assert.equal(await db.deleteRelease(created.id), true);
   assert.equal(await db.deleteRelease(explicit.id), true);
+});
+
+test("legacy Advertise stays stored and lists with Advertised", async () => {
+  const legacy = await db.createRelease({
+    title: "Old Ad",
+    artist: "Test Press",
+    distributor: "Alliance",
+    format: "LP",
+    streetDate: "2026-06-01",
+    eta: "",
+    qtyOrdered: 1,
+    status: "Advertise",
+    notes: "",
+  });
+  assert.equal(legacy.status, "Advertise");
+  assert.equal(legacy.extraMonth, false);
+
+  const advertised = await db.createRelease({
+    title: "New Ad",
+    artist: "Test Press",
+    distributor: "Alliance",
+    format: "LP",
+    streetDate: "2026-05-01",
+    eta: "",
+    qtyOrdered: 1,
+    status: "Advertised",
+    extraMonth: true,
+    notes: "",
+  });
+  assert.equal(advertised.status, "Advertised");
+  assert.equal(advertised.extraMonth, true);
+
+  for (const filter of ["Advertised", "Advertise"]) {
+    const listed = await db.listReleases({ status: filter });
+    assert.ok(listed.some((release) => release.id === legacy.id));
+    assert.ok(listed.some((release) => release.id === advertised.id));
+  }
+
+  const ready = await db.listReleases({ ready: true });
+  assert.ok(ready.every((release) => release.id !== legacy.id && release.id !== advertised.id));
+
+  const all = await db.listReleases();
+  const shelfAt = all.findIndex((release) => release.status === "On shelf");
+  const legacyAt = all.findIndex((release) => release.id === legacy.id);
+  const advertisedAt = all.findIndex((release) => release.id === advertised.id);
+  assert.ok(shelfAt !== -1 && shelfAt < legacyAt && shelfAt < advertisedAt);
+
+  const noted = await db.updateRelease(legacy.id, { notes: "still legacy" });
+  assert.equal(noted.status, "Advertise");
+  assert.equal(noted.notes, "still legacy");
+
+  const extended = await db.updateRelease(legacy.id, { extraMonth: true });
+  assert.equal(extended.status, "Advertise");
+  assert.equal(extended.extraMonth, true);
+  const cleared = await db.updateRelease(legacy.id, { extraMonth: false });
+  assert.equal(cleared.extraMonth, false);
+  assert.equal(cleared.status, "Advertise");
+
+  assert.equal(await db.deleteRelease(legacy.id), true);
+  assert.equal(await db.deleteRelease(advertised.id), true);
 });
 
 test("deleting the samples does not reseed", async () => {

@@ -56,6 +56,20 @@ insert.run(
   "2026-09-26T17:10:00.000Z",
   "2026-09-28T18:40:00.000Z",
 );
+insert.run(
+  "legacy-advertise",
+  "Window Copy",
+  "Test Press",
+  "Alliance",
+  "LP",
+  "2026-08-02",
+  null,
+  1,
+  "Advertise",
+  "Still the old label.",
+  "2026-08-02T17:00:00.000Z",
+  "2026-08-03T17:00:00.000Z",
+);
 raw.prepare("INSERT INTO app_meta (key, value) VALUES (?, ?)").run("seeded", "2026-09-01T00:00:00.000Z");
 raw.close();
 
@@ -94,6 +108,25 @@ test("moving a legacy watch title to Ordered records today and keeps it", async 
   assert.equal(later.title, "Cedar & Salt");
 });
 
+test("legacy Advertise is not rewritten when the extra-month column is added", async () => {
+  const release = await db.getRelease("legacy-advertise");
+  assert.equal(release.status, "Advertise");
+  assert.equal(release.extraMonth, false);
+  assert.equal(release.notes, "Still the old label.");
+
+  const reader = new DatabaseSync(file);
+  reader.exec("PRAGMA busy_timeout = 3000;");
+  const stored = reader.prepare("SELECT status, extra_month FROM releases WHERE id = ?").get("legacy-advertise");
+  reader.close();
+  assert.equal(stored.status, "Advertise");
+  assert.equal(Number(stored.extra_month), 0);
+
+  const noted = await db.updateRelease("legacy-advertise", { notes: "Leave the status alone." });
+  assert.equal(noted.status, "Advertise");
+  assert.equal(noted.extraMonth, false);
+  assert.equal(noted.notes, "Leave the status alone.");
+});
+
 test("migration can run again without rewriting rows", async () => {
   db.resetBackendForTests();
   const ordered = await db.getRelease("legacy-ordered");
@@ -101,6 +134,9 @@ test("migration can run again without rewriting rows", async () => {
   assert.equal(ordered.orderDate, "");
   const watch = await db.getRelease("legacy-watch");
   assert.equal(watch.orderDate, pacificToday());
+  const advertise = await db.getRelease("legacy-advertise");
+  assert.equal(advertise.status, "Advertise");
+  assert.equal(advertise.notes, "Leave the status alone.");
   const all = await db.listReleases();
-  assert.equal(all.length, 2);
+  assert.equal(all.length, 3);
 });
