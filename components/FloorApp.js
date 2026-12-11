@@ -6,10 +6,12 @@ import {
   FORMATS,
   READY_STATUSES,
   STAGES,
+  STATUSES,
+  canonicalStatus,
   stageByStatus,
   statusIndex,
 } from "../lib/constants.js";
-import { applyOrderDate, formatOrderLabel } from "../lib/dates.js";
+import { applyOrderDate, binsSchedule, formatOrderLabel } from "../lib/dates.js";
 
 const EMPTY_FORM = {
   title: "",
@@ -22,6 +24,7 @@ const EMPTY_FORM = {
   qtyOrdered: 1,
   status: "Watch",
   notes: "",
+  extraMonth: false,
 };
 
 function formatDate(iso) {
@@ -81,6 +84,65 @@ function matchesQuery(release, query) {
   if (!query) return true;
   const haystack = `${release.title} ${release.artist} ${release.format} ${release.notes}`.toLowerCase();
   return haystack.includes(query.trim().toLowerCase());
+}
+
+function binsCopy(schedule) {
+  const when = formatDate(schedule.moveDate);
+  if (schedule.state === "due" && schedule.days === 0) return "Move to bins today";
+  if (schedule.state === "due") return `Move to bins · ${when}`;
+  if (schedule.state === "soon") return `Out of New Releases ${when} · soon`;
+  return `Out of New Releases ${when}`;
+}
+
+function streetHint(draft) {
+  if (!draft?.streetDate) {
+    return "New Releases runs 3 months from the street date. Leave this blank if you don't have one yet.";
+  }
+  const schedule = binsSchedule(draft.streetDate, draft.extraMonth);
+  if (!schedule.moveDate) return "Use a real date, or leave it blank.";
+  const when = formatDate(schedule.moveDate);
+  return draft.extraMonth
+    ? `Out of New Releases ${when}, including one extra month.`
+    : `Out of New Releases ${when}.`;
+}
+
+function BinsLine({ release, onExtraMonth }) {
+  const schedule = binsSchedule(release.streetDate, release.extraMonth);
+  const keep = !release.extraMonth && (schedule.state === "soon" || schedule.state === "due");
+  const undo = Boolean(release.extraMonth);
+  if (schedule.state === "missing" && !undo) {
+    return <p className="bins missing">No street date</p>;
+  }
+  return (
+    <div className={`bins ${schedule.state}`}>
+      <span>{schedule.state === "missing" ? "No street date" : binsCopy(schedule)}</span>
+      {release.extraMonth ? <span className="tag">Extra month</span> : null}
+      {keep ? (
+        <button
+          type="button"
+          className="bins-action"
+          onClick={(event) => {
+            event.stopPropagation();
+            onExtraMonth(release, true);
+          }}
+        >
+          Keep one more month
+        </button>
+      ) : null}
+      {undo ? (
+        <button
+          type="button"
+          className="bins-action"
+          onClick={(event) => {
+            event.stopPropagation();
+            onExtraMonth(release, false);
+          }}
+        >
+          Undo extra month
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export default function FloorApp() {
@@ -181,14 +243,14 @@ export default function FloorApp() {
     const forDistributor = base.filter((release) => {
       if (statusFilter === "all") return true;
       if (statusFilter === "ready") return READY_STATUSES.includes(release.status);
-      return release.status === statusFilter;
+      return canonicalStatus(release.status) === statusFilter;
     });
     return {
       all: forStatus.length,
       ready: forStatus.filter((release) => READY_STATUSES.includes(release.status)).length,
       statuses: Object.fromEntries(STAGES.map((stage) => [
         stage.label,
-        forStatus.filter((release) => release.status === stage.label).length,
+        forStatus.filter((release) => canonicalStatus(release.status) === stage.label).length,
       ])),
       distributors: Object.fromEntries(DISTRIBUTORS.map((name) => [
         name,
@@ -202,7 +264,7 @@ export default function FloorApp() {
       if (!matchesQuery(release, query)) return false;
       if (distributor !== "all" && release.distributor !== distributor) return false;
       if (statusFilter === "ready") return READY_STATUSES.includes(release.status);
-      if (statusFilter !== "all") return release.status === statusFilter;
+      if (statusFilter !== "all") return canonicalStatus(release.status) === statusFilter;
       return true;
     });
   }, [releases, query, distributor, statusFilter]);
@@ -272,6 +334,34 @@ export default function FloorApp() {
     ))));
   }
 
+  async function setExtraMonth(release, extraMonth) {
+    if (Boolean(release.extraMonth) === extraMonth) return;
+    const previous = releases;
+    setReleases(sortReleases(releases.map((item) => (
+      item.id === release.id
+        ? { ...item, extraMonth, updatedAt: new Date().toISOString() }
+        : item
+    ))));
+    const response = await fetch(`/api/releases/${release.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ extraMonth }),
+    });
+    if (response.status === 401) {
+      setUnlocked(false);
+      return;
+    }
+    if (!response.ok) {
+      setReleases(previous);
+      notify(await errorMessage(response));
+      return;
+    }
+    const data = await response.json();
+    setReleases((list) => sortReleases(list.map((item) => (
+      item.id === data.release.id ? data.release : item
+    ))));
+  }
+
   function openCreate() {
     setFormError("");
     setConfirmDelete(false);
@@ -312,6 +402,7 @@ export default function FloorApp() {
       qtyOrdered: Number(form.qtyOrdered),
       status: form.status,
       notes: form.notes,
+      extraMonth: Boolean(form.extraMonth),
     };
     const response = await fetch(form.mode === "create" ? "/api/releases" : `/api/releases/${form.id}`, {
       method: form.mode === "create" ? "POST" : "PATCH",
@@ -476,57 +567,78 @@ export default function FloorApp() {
         ) : visible.map((release) => {
           const stage = stageByStatus(release.status);
           const stageNumber = statusIndex(release.status);
+          const selectedStatus = STATUSES.includes(canonicalStatus(release.status))
+            ? canonicalStatus(release.status)
+            : STAGES[0].label;
           return (
-            <article
-              key={release.id}
-              className="card"
-              data-stage={stage.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => setSheet(release)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setSheet(release);
-                }
-              }}
-            >
+            <article key={release.id} className="card" data-stage={stage.id}>
               <div className="spine" aria-hidden="true" />
-              <div>
-                <h2>{release.title}</h2>
-                <p className="artist">{release.artist}</p>
-                <div className="meta">
-                  <span className="pill quiet">{release.format}</span>
-                  <span className={`pill dist-${release.distributor === "Sub Pop" ? "subpop" : release.distributor.toLowerCase()}`}>
-                    {release.distributor}
-                  </span>
-                  <span className="pill quiet">Qty {release.qtyOrdered}</span>
+              <div className="card-body">
+                <div className="card-top">
+                  <select
+                    className="status-select"
+                    aria-label={`Status for ${release.title}`}
+                    value={selectedStatus}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      event.stopPropagation();
+                      const next = event.target.value;
+                      if (next === selectedStatus) return;
+                      moveTo(release, next);
+                    }}
+                  >
+                    {STAGES.map((item) => (
+                      <option key={item.id} value={item.label}>{item.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="edit"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openEdit(release);
+                    }}
+                  >
+                    Edit
+                  </button>
                 </div>
-                <div className="dates">
-                  {release.orderDate ? <span className="pill order">{formatOrderLabel(release.orderDate)}</span> : null}
-                  {release.streetDate ? <span className="pill quiet">Street {formatDate(release.streetDate)}</span> : null}
-                  {release.eta ? <span className="pill quiet">ETA {formatDate(release.eta)}</span> : null}
-                </div>
-                {release.notes ? <p className="notes">{release.notes}</p> : null}
-                <div className="pipes" aria-hidden="true">
-                  {STAGES.map((item, index) => (
-                    <span key={item.id} className={index <= stageNumber ? "on" : ""} />
-                  ))}
-                </div>
-                <p className="when">Updated {ago(release.updatedAt)}</p>
-              </div>
-              <div className="side">
-                <span className="status">{release.status}</span>
-                <button
-                  type="button"
-                  className="edit"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    openEdit(release);
+                <div
+                  className="card-main"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Move stage for ${release.title}`}
+                  onClick={() => setSheet(release)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSheet(release);
+                    }
                   }}
                 >
-                  Edit
-                </button>
+                  <h2>{release.title}</h2>
+                  <p className="artist">{release.artist}</p>
+                  <div className="meta">
+                    <span className="pill quiet">{release.format}</span>
+                    <span className={`pill dist-${release.distributor === "Sub Pop" ? "subpop" : release.distributor.toLowerCase()}`}>
+                      {release.distributor}
+                    </span>
+                    <span className="pill quiet">Qty {release.qtyOrdered}</span>
+                  </div>
+                  <div className="dates">
+                    {release.orderDate ? <span className="pill order">{formatOrderLabel(release.orderDate)}</span> : null}
+                    {release.streetDate ? <span className="pill quiet">Street {formatDate(release.streetDate)}</span> : null}
+                    {release.eta ? <span className="pill quiet">ETA {formatDate(release.eta)}</span> : null}
+                  </div>
+                  {release.notes ? <p className="notes">{release.notes}</p> : null}
+                  <div className="pipes" aria-hidden="true">
+                    {STAGES.map((item, index) => (
+                      <span key={item.id} className={index <= stageNumber ? "on" : ""} />
+                    ))}
+                  </div>
+                  <p className="when">Updated {ago(release.updatedAt)}</p>
+                </div>
+                <BinsLine release={release} onExtraMonth={setExtraMonth} />
               </div>
             </article>
           );
@@ -547,7 +659,7 @@ export default function FloorApp() {
             <p className="sub">{sheet.artist}, {sheet.title}</p>
             <div className="stage-list">
               {STAGES.map((stage, index) => {
-                const current = sheet.status === stage.label;
+                const current = canonicalStatus(sheet.status) === stage.label;
                 const next = index === statusIndex(sheet.status) + 1;
                 return (
                   <button
@@ -577,7 +689,7 @@ export default function FloorApp() {
           <div className="form-head">
             <div>
               <h2>{form.mode === "create" ? "Add release" : "Edit release"}</h2>
-              <p>{form.mode === "create" ? "Track it from watch through advertise." : form.artist}</p>
+              <p>{form.mode === "create" ? "Track it from watch through advertised." : form.artist}</p>
             </div>
             <button className="icon-btn" type="button" onClick={() => setForm(null)} aria-label="Close form">
               ×
@@ -626,6 +738,15 @@ export default function FloorApp() {
             <label>
               Street date
               <input type="date" value={form.streetDate || ""} onChange={(event) => updateField("streetDate", event.target.value)} />
+              <span className="field-hint">{streetHint(form)}</span>
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={Boolean(form.extraMonth)}
+                onChange={(event) => updateField("extraMonth", event.target.checked)}
+              />
+              <span>Keep in New Releases one extra month</span>
             </label>
             <label>
               ETA
@@ -661,8 +782,8 @@ export default function FloorApp() {
                     key={stage.id}
                     type="button"
                     role="radio"
-                    aria-checked={form.status === stage.label}
-                    className={`stage${form.status === stage.label ? " current" : ""}`}
+                    aria-checked={canonicalStatus(form.status) === stage.label}
+                    className={`stage${canonicalStatus(form.status) === stage.label ? " current" : ""}`}
                     onClick={() => chooseStatus(stage.label)}
                   >
                     <span>

@@ -46,6 +46,33 @@ test("partial patch can change only the stage", () => {
   assert.deepEqual(parsed.value, { status: "Received" });
 });
 
+test("Advertised is the final stage and legacy Advertise still parses", () => {
+  const next = parseRelease({ ...sample, status: "Advertised" });
+  assert.equal(next.ok, true);
+  assert.equal(next.value.status, "Advertised");
+
+  const legacy = parseRelease({ status: "Advertise" }, { partial: true });
+  assert.equal(legacy.ok, true);
+  assert.deepEqual(legacy.value, { status: "Advertise" });
+});
+
+test("extra month is an optional boolean and does not rewrite other fields", () => {
+  const created = parseRelease(sample);
+  assert.equal(created.ok, true);
+  assert.equal(created.value.extraMonth, undefined);
+
+  const on = parseRelease({ extraMonth: true }, { partial: true });
+  assert.equal(on.ok, true);
+  assert.deepEqual(on.value, { extraMonth: true });
+
+  const off = parseRelease({ extraMonth: false }, { partial: true });
+  assert.equal(off.ok, true);
+  assert.deepEqual(off.value, { extraMonth: false });
+
+  assert.equal(parseRelease({ extraMonth: "yes" }, { partial: true }).ok, false);
+  assert.equal(parseRelease({ extraMonth: 1 }, { partial: true }).ok, false);
+});
+
 test("order date is optional and can be cleared", () => {
   const created = parseRelease(sample);
   assert.equal(created.ok, true);
