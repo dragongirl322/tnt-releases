@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { checkPin, decideFloorAccess, isAuthed, pinConfigured, resetPinAttempts, sessionToken } from "../lib/auth.js";
+import {
+  checkPin,
+  decideFloorAccess,
+  decideSyncAccess,
+  isAuthed,
+  pinConfigured,
+  resetPinAttempts,
+  resetSyncAttempts,
+  sessionToken,
+} from "../lib/auth.js";
 
 describe("store pin", { concurrency: false }, () => {
 test("open board when STORE_PIN is unset", () => {
@@ -52,6 +61,42 @@ test("a missing header does not use up PIN tries", () => {
   }
   assert.equal(decideFloorAccess({ headerPin: "2468" }).ok, true);
   delete process.env.STORE_PIN;
+  resetPinAttempts();
+});
+
+test("SYNC_TOKEN is separate from the store PIN", () => {
+  delete process.env.SYNC_TOKEN;
+  resetSyncAttempts();
+  assert.equal(decideSyncAccess({ token: "secret" }).status, 503);
+
+  process.env.SYNC_TOKEN = " weekly-secret ";
+  process.env.STORE_PIN = "2468";
+  resetSyncAttempts();
+  resetPinAttempts();
+  assert.equal(decideSyncAccess({ token: "weekly-secret" }).ok, true);
+  assert.equal(decideSyncAccess({ token: "Bearer weekly-secret" }).ok, true);
+  assert.equal(decideSyncAccess({ token: "2468" }).status, 401);
+  assert.equal(decideFloorAccess({ headerPin: "weekly-secret" }).status, 401);
+  assert.equal(decideFloorAccess({ headerPin: "2468" }).ok, true);
+  delete process.env.SYNC_TOKEN;
+  delete process.env.STORE_PIN;
+  resetSyncAttempts();
+  resetPinAttempts();
+});
+
+test("too many wrong sync tokens pause that check only", () => {
+  process.env.SYNC_TOKEN = "weekly-secret";
+  process.env.STORE_PIN = "2468";
+  resetSyncAttempts();
+  resetPinAttempts();
+  for (let i = 0; i < 8; i += 1) {
+    assert.equal(decideSyncAccess({ token: "nope", ip: "sync" }).status, 401);
+  }
+  assert.equal(decideSyncAccess({ token: "weekly-secret", ip: "sync" }).status, 429);
+  assert.equal(decideFloorAccess({ headerPin: "2468", ip: "sync" }).ok, true);
+  delete process.env.SYNC_TOKEN;
+  delete process.env.STORE_PIN;
+  resetSyncAttempts();
   resetPinAttempts();
 });
 

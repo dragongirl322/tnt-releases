@@ -20,6 +20,7 @@ export async function PATCH(request, context) {
     if (!release) return json({ error: "Release not found." }, 404);
     return json({ release });
   } catch (error) {
+    if (error.code === "ORDER_KEY_CONFLICT") return json({ error: error.message }, 409);
     console.error(error);
     return json({ error: "Database unavailable" }, 503);
   }

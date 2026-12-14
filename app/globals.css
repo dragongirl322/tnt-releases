@@ -97,6 +97,27 @@ button { cursor: pointer; }
   font-weight: 700;
 }
 
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.tabs button {
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(7, 24, 27, 0.72);
+  font-weight: 700;
+}
+
+.tabs button.on {
+  background: var(--cyan);
+  color: var(--ink);
+  border-color: var(--cyan);
+}
+
 .search {
   width: 100%;
   margin: 0 0 12px;
@@ -231,6 +252,15 @@ button { cursor: pointer; }
 .pill.dist-subpop { color: #e2b6ff; }
 .pill.quiet { color: var(--text); background: rgba(255, 255, 255, 0.06); }
 .pill.order { color: var(--yellow); background: rgba(247, 226, 64, 0.16); }
+
+.barcode {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
 
 .notes {
   margin: 0;
