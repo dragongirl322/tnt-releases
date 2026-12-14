@@ -90,6 +90,33 @@ test("order date is optional and can be cleared", () => {
   assert.equal(parseRelease({ orderDate: "12/07/2026" }, { partial: true }).ok, false);
 });
 
+test("kind, barcode, order reference, and unit cost are optional", () => {
+  const created = parseRelease(sample);
+  assert.equal(created.ok, true);
+  assert.equal(created.value.kind, "new release");
+  assert.equal(created.value.barcode, "");
+  assert.equal(created.value.orderRef, "");
+  assert.equal(created.value.unitCost, "");
+
+  const reorder = parseRelease({
+    ...sample,
+    kind: "Reorder",
+    barcode: "012345-678905",
+    orderRef: " A-100 ",
+    unitCost: "$8.5",
+  });
+  assert.equal(reorder.ok, true);
+  assert.equal(reorder.value.kind, "reorder");
+  assert.equal(reorder.value.barcode, "012345678905");
+  assert.equal(reorder.value.orderRef, "A-100");
+  assert.equal(reorder.value.unitCost, "8.50");
+
+  assert.equal(parseRelease({ kind: "catalog" }, { partial: true }).ok, false);
+  assert.equal(parseRelease({ barcode: "123" }, { partial: true }).ok, false);
+  assert.equal(parseRelease({ unitCost: "-1" }, { partial: true }).ok, false);
+  assert.equal(parseRelease({ barcode: "" }, { partial: true }).value.barcode, "");
+});
+
 test("release ids stay url-safe", () => {
   assert.equal(isReleaseId("seed-cedar-salt"), true);
   assert.equal(isReleaseId("../etc"), false);

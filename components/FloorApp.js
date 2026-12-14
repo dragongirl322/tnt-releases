@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   DISTRIBUTORS,
   FORMATS,
+  ON_ORDER_STATUSES,
   READY_STATUSES,
   STAGES,
   STATUSES,
@@ -25,7 +26,33 @@ const EMPTY_FORM = {
   status: "Watch",
   notes: "",
   extraMonth: false,
+  kind: "new release",
+  barcode: "",
+  orderRef: "",
+  unitCost: "",
 };
+
+const EMPTY_REORDER = {
+  title: "",
+  artist: "",
+  distributor: "Alliance",
+  format: "LP",
+  streetDate: "",
+  eta: "",
+  orderDate: "",
+  qtyOrdered: 1,
+  status: "Ordered",
+  notes: "",
+  extraMonth: false,
+  kind: "reorder",
+  barcode: "",
+  orderRef: "",
+  unitCost: "",
+};
+
+function rowKind(release) {
+  return release?.kind === "reorder" ? "reorder" : "new release";
+}
 
 function formatDate(iso) {
   if (!iso) return "";
@@ -71,6 +98,16 @@ function sortReleases(list) {
   });
 }
 
+function sortReorders(list) {
+  return [...list].sort((a, b) => {
+    const byStage = statusIndex(a.status) - statusIndex(b.status);
+    if (byStage) return byStage;
+    const byDate = (a.orderDate || "9999-99-99").localeCompare(b.orderDate || "9999-99-99");
+    if (byDate) return byDate;
+    return a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title);
+  });
+}
+
 async function errorMessage(response) {
   try {
     const data = await response.json();
@@ -82,7 +119,13 @@ async function errorMessage(response) {
 
 function matchesQuery(release, query) {
   if (!query) return true;
-  const haystack = `${release.title} ${release.artist} ${release.format} ${release.notes}`.toLowerCase();
+  const haystack = `${release.title} ${release.artist} ${release.format} ${release.notes} ${release.barcode || ""}`.toLowerCase();
+  return haystack.includes(query.trim().toLowerCase());
+}
+
+function matchesOrderQuery(release, query) {
+  if (!query) return true;
+  const haystack = `${release.title} ${release.artist} ${release.format} ${release.notes} ${release.barcode || ""} ${release.orderRef || ""}`.toLowerCase();
   return haystack.includes(query.trim().toLowerCase());
 }
 
@@ -149,9 +192,13 @@ export default function FloorApp() {
   const [booting, setBooting] = useState(true);
   const [pinRequired, setPinRequired] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
+  const [tab, setTab] = useState("releases");
   const [releases, setReleases] = useState([]);
+  const [reorders, setReorders] = useState([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [distributor, setDistributor] = useState("all");
+  const [orderStatus, setOrderStatus] = useState("open");
+  const [orderDistributor, setOrderDistributor] = useState("all");
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState(null);
   const [form, setForm] = useState(null);
@@ -170,18 +217,31 @@ export default function FloorApp() {
   }
 
   async function load({ silent = false } = {}) {
-    const response = await fetch("/api/releases");
-    if (response.status === 401) {
+    const [boardResponse, orderResponse] = await Promise.all([
+      fetch("/api/releases"),
+      fetch("/api/releases?kind=reorder"),
+    ]);
+    if (boardResponse.status === 401 || orderResponse.status === 401) {
       setUnlocked(false);
       return;
     }
-    if (!response.ok) {
-      if (!silent) setLoadError(await errorMessage(response));
+    if (!boardResponse.ok || !orderResponse.ok) {
+      if (!silent) setLoadError(await errorMessage(boardResponse.ok ? orderResponse : boardResponse));
       return;
     }
-    const data = await response.json();
-    setReleases(sortReleases(data.releases || []));
+    const board = await boardResponse.json();
+    const orders = await orderResponse.json();
+    setReleases(sortReleases((board.releases || []).filter((release) => rowKind(release) !== "reorder")));
+    setReorders(sortReorders(orders.releases || []));
     setLoadError("");
+  }
+
+  function selectTab(next) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "orders") url.searchParams.set("tab", "on-order");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   }
 
   useEffect(() => {
@@ -193,6 +253,8 @@ export default function FloorApp() {
         if (cancel) return;
         setPinRequired(Boolean(session.pinRequired));
         setUnlocked(Boolean(session.unlocked));
+        const requested = new URLSearchParams(window.location.search).get("tab");
+        setTab(requested === "on-order" ? "orders" : "releases");
         if (session.unlocked) await load();
       } catch {
         if (!cancel) setLoadError("Could not reach the floor board.");
@@ -261,6 +323,7 @@ export default function FloorApp() {
 
   const visible = useMemo(() => {
     return releases.filter((release) => {
+      if (rowKind(release) === "reorder") return false;
       if (!matchesQuery(release, query)) return false;
       if (distributor !== "all" && release.distributor !== distributor) return false;
       if (statusFilter === "ready") return READY_STATUSES.includes(release.status);
@@ -268,6 +331,44 @@ export default function FloorApp() {
       return true;
     });
   }, [releases, query, distributor, statusFilter]);
+
+  const openOrderCount = useMemo(
+    () => reorders.filter((release) => ON_ORDER_STATUSES.includes(release.status)).length,
+    [reorders],
+  );
+
+  const orderCounts = useMemo(() => {
+    const base = reorders.filter((release) => matchesOrderQuery(release, query));
+    const forStatus = base.filter((release) => orderDistributor === "all" || release.distributor === orderDistributor);
+    const forDistributor = base.filter((release) => {
+      if (orderStatus === "all") return true;
+      if (orderStatus === "open") return ON_ORDER_STATUSES.includes(release.status);
+      return canonicalStatus(release.status) === orderStatus;
+    });
+    return {
+      open: forStatus.filter((release) => ON_ORDER_STATUSES.includes(release.status)).length,
+      all: forStatus.length,
+      statuses: Object.fromEntries(STAGES.map((stage) => [
+        stage.label,
+        forStatus.filter((release) => canonicalStatus(release.status) === stage.label).length,
+      ])),
+      distributors: Object.fromEntries(DISTRIBUTORS.map((name) => [
+        name,
+        forDistributor.filter((release) => release.distributor === name).length,
+      ])),
+    };
+  }, [reorders, query, orderDistributor, orderStatus]);
+
+  const visibleOrders = useMemo(() => {
+    return reorders.filter((release) => {
+      if (rowKind(release) !== "reorder") return false;
+      if (!matchesOrderQuery(release, query)) return false;
+      if (orderDistributor !== "all" && release.distributor !== orderDistributor) return false;
+      if (orderStatus === "open") return ON_ORDER_STATUSES.includes(release.status);
+      if (orderStatus !== "all") return canonicalStatus(release.status) === orderStatus;
+      return true;
+    });
+  }, [reorders, query, orderDistributor, orderStatus]);
 
   async function unlock(event) {
     event.preventDefault();
@@ -297,6 +398,7 @@ export default function FloorApp() {
     await fetch("/api/auth", { method: "DELETE" });
     setUnlocked(false);
     setReleases([]);
+    setReorders([]);
     setSheet(null);
     setForm(null);
   }
@@ -306,9 +408,13 @@ export default function FloorApp() {
       setSheet(null);
       return;
     }
-    const previous = releases;
+    const reorder = rowKind(release) === "reorder";
+    const source = reorder ? reorders : releases;
+    const sort = reorder ? sortReorders : sortReleases;
+    const setList = reorder ? setReorders : setReleases;
+    const previous = source;
     const orderDate = applyOrderDate(release, { status });
-    setReleases(sortReleases(releases.map((item) => (
+    setList(sort(source.map((item) => (
       item.id === release.id
         ? { ...item, status, orderDate, updatedAt: new Date().toISOString() }
         : item
@@ -324,12 +430,12 @@ export default function FloorApp() {
       return;
     }
     if (!response.ok) {
-      setReleases(previous);
+      setList(previous);
       notify(await errorMessage(response));
       return;
     }
     const data = await response.json();
-    setReleases((list) => sortReleases(list.map((item) => (
+    setList((list) => sort(list.map((item) => (
       item.id === data.release.id ? data.release : item
     ))));
   }
@@ -365,7 +471,7 @@ export default function FloorApp() {
   function openCreate() {
     setFormError("");
     setConfirmDelete(false);
-    setForm({ mode: "create", ...EMPTY_FORM });
+    setForm({ mode: "create", ...(tab === "orders" ? EMPTY_REORDER : EMPTY_FORM) });
   }
 
   function openEdit(release) {
@@ -402,7 +508,11 @@ export default function FloorApp() {
       qtyOrdered: Number(form.qtyOrdered),
       status: form.status,
       notes: form.notes,
-      extraMonth: Boolean(form.extraMonth),
+      extraMonth: rowKind(form) === "reorder" ? false : Boolean(form.extraMonth),
+      kind: rowKind(form),
+      barcode: form.barcode || "",
+      orderRef: form.orderRef || "",
+      unitCost: form.unitCost || "",
     };
     const response = await fetch(form.mode === "create" ? "/api/releases" : `/api/releases/${form.id}`, {
       method: form.mode === "create" ? "POST" : "PATCH",
@@ -419,12 +529,18 @@ export default function FloorApp() {
       return;
     }
     const data = await response.json();
-    setReleases((list) => {
-      const without = list.filter((item) => item.id !== data.release.id);
-      return sortReleases([...without, data.release]);
-    });
+    if (rowKind(data.release) === "reorder") {
+      setReorders((list) => sortReorders([...list.filter((item) => item.id !== data.release.id), data.release]));
+      setReleases((list) => list.filter((item) => item.id !== data.release.id));
+    } else {
+      setReleases((list) => sortReleases([...list.filter((item) => item.id !== data.release.id), data.release]));
+      setReorders((list) => list.filter((item) => item.id !== data.release.id));
+    }
     setForm(null);
-    notify(form.mode === "create" ? "Release added." : "Release saved.");
+    const reorder = rowKind(data.release) === "reorder";
+    notify(form.mode === "create"
+      ? (reorder ? "Reorder added." : "Release added.")
+      : (reorder ? "Reorder saved." : "Release saved."));
   }
 
   async function removeRelease() {
@@ -440,9 +556,13 @@ export default function FloorApp() {
       setFormError(await errorMessage(response));
       return;
     }
-    setReleases((list) => list.filter((item) => item.id !== form.id));
+    if (rowKind(form) === "reorder") {
+      setReorders((list) => list.filter((item) => item.id !== form.id));
+    } else {
+      setReleases((list) => list.filter((item) => item.id !== form.id));
+    }
     setForm(null);
-    notify("Release removed.");
+    notify(rowKind(form) === "reorder" ? "Reorder removed." : "Release removed.");
   }
 
   if (booting) return <div className="boot">Opening the floor board…</div>;
@@ -491,19 +611,188 @@ export default function FloorApp() {
             ⌁
           </button>
         ) : null}
-        <button className="icon-btn primary" type="button" onClick={openCreate} aria-label="Add release">
+        <button
+          className="icon-btn primary"
+          type="button"
+          onClick={openCreate}
+          aria-label={tab === "orders" ? "Add reorder" : "Add release"}
+        >
           +
         </button>
       </header>
+
+      <div className="tabs" role="tablist" aria-label="Board">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "releases"}
+          className={tab === "releases" ? "on" : ""}
+          onClick={() => selectTab("releases")}
+        >
+          New releases
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "orders"}
+          className={tab === "orders" ? "on" : ""}
+          onClick={() => selectTab("orders")}
+        >
+          On order{openOrderCount ? ` ${openOrderCount}` : ""}
+        </button>
+      </div>
 
       <input
         className="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search title or artist"
-        aria-label="Search title or artist"
+        placeholder={tab === "orders" ? "Search title, artist, or barcode" : "Search title or artist"}
+        aria-label={tab === "orders" ? "Search title, artist, or barcode" : "Search title or artist"}
       />
 
+      {loadError ? <p className="banner">{loadError}</p> : null}
+
+      {tab === "orders" ? (
+        <>
+          <div className="filters">
+            <div className="scroller" role="toolbar" aria-label="Filter reorders by status">
+              <button type="button" className={orderStatus === "open" ? "chip on" : "chip"} onClick={() => setOrderStatus("open")}>
+                Open {orderCounts.open}
+              </button>
+              <button type="button" className={orderStatus === "all" ? "chip on" : "chip"} onClick={() => setOrderStatus("all")}>
+                All {orderCounts.all}
+              </button>
+              {STAGES.map((stage) => (
+                <button
+                  key={stage.id}
+                  type="button"
+                  className={orderStatus === stage.label ? "chip on" : "chip"}
+                  onClick={() => setOrderStatus(stage.label)}
+                >
+                  {stage.label} {orderCounts.statuses[stage.label]}
+                </button>
+              ))}
+            </div>
+            <div className="scroller" role="toolbar" aria-label="Filter reorders by distributor">
+              <button type="button" className={orderDistributor === "all" ? "chip on" : "chip"} onClick={() => setOrderDistributor("all")}>
+                All distributors
+              </button>
+              {DISTRIBUTORS.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={orderDistributor === name ? "chip on" : "chip"}
+                  onClick={() => setOrderDistributor(name)}
+                >
+                  {name} {orderCounts.distributors[name]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="summary">
+            {orderStatus === "open" ? `${visibleOrders.length} still on order` : `${visibleOrders.length} reorders`}
+          </p>
+          <section className="grid" aria-label="Reorders">
+            {visibleOrders.length === 0 ? (
+              <div className="empty">
+                <h2>Nothing on order</h2>
+                <p>Catalog reorders live here. They stay off the New releases board.</p>
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => {
+                    setOrderStatus("all");
+                    setOrderDistributor("all");
+                    setQuery("");
+                  }}
+                >
+                  Show every reorder
+                </button>
+              </div>
+            ) : visibleOrders.map((release) => {
+              const stage = stageByStatus(release.status);
+              const stageNumber = statusIndex(release.status);
+              const selectedStatus = STATUSES.includes(canonicalStatus(release.status))
+                ? canonicalStatus(release.status)
+                : STAGES[0].label;
+              return (
+                <article key={release.id} className="card" data-stage={stage.id}>
+                  <div className="spine" aria-hidden="true" />
+                  <div className="card-body">
+                    <div className="card-top">
+                      <select
+                        className="status-select"
+                        aria-label={`Status for ${release.title}`}
+                        value={selectedStatus}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={(event) => {
+                          event.stopPropagation();
+                          const next = event.target.value;
+                          if (next === selectedStatus) return;
+                          moveTo(release, next);
+                        }}
+                      >
+                        {STAGES.map((item) => (
+                          <option key={item.id} value={item.label}>{item.label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="edit"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openEdit(release);
+                        }}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    <div
+                      className="card-main"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Move stage for ${release.title}`}
+                      onClick={() => setSheet(release)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSheet(release);
+                        }
+                      }}
+                    >
+                      <h2>{release.title}</h2>
+                      <p className="artist">{release.artist}</p>
+                      <div className="meta">
+                        <span className="pill quiet">{release.format}</span>
+                        <span className={`pill dist-${release.distributor === "Sub Pop" ? "subpop" : release.distributor.toLowerCase()}`}>
+                          {release.distributor}
+                        </span>
+                        <span className="pill quiet">Qty {release.qtyOrdered}</span>
+                        {release.unitCost ? <span className="pill quiet">${release.unitCost}</span> : null}
+                      </div>
+                      <div className="dates">
+                        {release.orderDate ? <span className="pill order">{formatOrderLabel(release.orderDate)}</span> : null}
+                        {release.eta ? <span className="pill quiet">ETA {formatDate(release.eta)}</span> : null}
+                        {release.orderRef ? <span className="pill quiet">Ref {release.orderRef}</span> : null}
+                      </div>
+                      {release.barcode ? <p className="barcode">{release.barcode}</p> : null}
+                      {release.notes ? <p className="notes">{release.notes}</p> : null}
+                      <div className="pipes" aria-hidden="true">
+                        {STAGES.map((item, index) => (
+                          <span key={item.id} className={index <= stageNumber ? "on" : ""} />
+                        ))}
+                      </div>
+                      <p className="when">Updated {ago(release.updatedAt)}</p>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        </>
+      ) : (
+      <>
       <div className="filters">
         <div className="scroller" role="toolbar" aria-label="Filter by status">
           <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => setStatusFilter("all")}>
@@ -545,7 +834,6 @@ export default function FloorApp() {
       </div>
 
       <p className="summary">{summary}</p>
-      {loadError ? <p className="banner">{loadError}</p> : null}
 
       <section className="grid" aria-label="Releases">
         {visible.length === 0 ? (
@@ -630,6 +918,7 @@ export default function FloorApp() {
                     {release.streetDate ? <span className="pill quiet">Street {formatDate(release.streetDate)}</span> : null}
                     {release.eta ? <span className="pill quiet">ETA {formatDate(release.eta)}</span> : null}
                   </div>
+                  {release.barcode ? <p className="barcode">{release.barcode}</p> : null}
                   {release.notes ? <p className="notes">{release.notes}</p> : null}
                   <div className="pipes" aria-hidden="true">
                     {STAGES.map((item, index) => (
@@ -644,6 +933,8 @@ export default function FloorApp() {
           );
         })}
       </section>
+      </>
+      )}
 
       {sheet ? (
         <div className="overlay" onClick={() => setSheet(null)}>
@@ -688,8 +979,16 @@ export default function FloorApp() {
         <form className="form-sheet" onSubmit={saveForm}>
           <div className="form-head">
             <div>
-              <h2>{form.mode === "create" ? "Add release" : "Edit release"}</h2>
-              <p>{form.mode === "create" ? "Track it from watch through advertised." : form.artist}</p>
+              <h2>
+                {rowKind(form) === "reorder"
+                  ? (form.mode === "create" ? "Add reorder" : "Edit reorder")
+                  : (form.mode === "create" ? "Add release" : "Edit release")}
+              </h2>
+              <p>
+                {rowKind(form) === "reorder"
+                  ? (form.mode === "create" ? "A catalog title on order. It stays off New releases." : form.artist)
+                  : (form.mode === "create" ? "Track it from watch through advertised." : form.artist)}
+              </p>
             </div>
             <button className="icon-btn" type="button" onClick={() => setForm(null)} aria-label="Close form">
               ×
@@ -736,18 +1035,51 @@ export default function FloorApp() {
               </datalist>
             </label>
             <label>
-              Street date
-              <input type="date" value={form.streetDate || ""} onChange={(event) => updateField("streetDate", event.target.value)} />
-              <span className="field-hint">{streetHint(form)}</span>
-            </label>
-            <label className="check">
+              Barcode
               <input
-                type="checkbox"
-                checked={Boolean(form.extraMonth)}
-                onChange={(event) => updateField("extraMonth", event.target.checked)}
+                value={form.barcode || ""}
+                onChange={(event) => updateField("barcode", event.target.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={18}
+                placeholder="Optional UPC"
               />
-              <span>Keep in New Releases one extra month</span>
             </label>
+            <label>
+              Order reference
+              <input
+                value={form.orderRef || ""}
+                onChange={(event) => updateField("orderRef", event.target.value)}
+                maxLength={80}
+                placeholder="Distributor PO or invoice"
+              />
+            </label>
+            <label>
+              Unit cost
+              <input
+                value={form.unitCost || ""}
+                onChange={(event) => updateField("unitCost", event.target.value)}
+                inputMode="decimal"
+                placeholder="Optional, like 8.45"
+              />
+            </label>
+            {rowKind(form) === "reorder" ? null : (
+              <>
+                <label>
+                  Street date
+                  <input type="date" value={form.streetDate || ""} onChange={(event) => updateField("streetDate", event.target.value)} />
+                  <span className="field-hint">{streetHint(form)}</span>
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.extraMonth)}
+                    onChange={(event) => updateField("extraMonth", event.target.checked)}
+                  />
+                  <span>Keep in New Releases one extra month</span>
+                </label>
+              </>
+            )}
             <label>
               ETA
               <input type="date" value={form.eta || ""} onChange={(event) => updateField("eta", event.target.value)} />
@@ -811,7 +1143,9 @@ export default function FloorApp() {
                   <button className="btn danger" type="button" onClick={removeRelease} disabled={saving}>Delete</button>
                 </div>
               ) : (
-                <button className="btn danger" type="button" onClick={() => setConfirmDelete(true)}>Delete release</button>
+                <button className="btn danger" type="button" onClick={() => setConfirmDelete(true)}>
+                  {rowKind(form) === "reorder" ? "Delete reorder" : "Delete release"}
+                </button>
               )
             ) : null}
           </div>

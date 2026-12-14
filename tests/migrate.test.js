@@ -86,6 +86,10 @@ test("legacy rows gain a blank order date and are not backfilled", async () => {
   assert.equal(ordered.qtyOrdered, 6);
   assert.equal(ordered.notes, "Already ordered.");
   assert.equal(ordered.orderDate, "");
+  assert.equal(ordered.kind, "new release");
+  assert.equal(ordered.barcode, "");
+  assert.equal(ordered.orderRef, "");
+  assert.equal(ordered.unitCost, "");
 
   const reader = new DatabaseSync(file);
   reader.exec("PRAGMA busy_timeout = 3000;");

@@ -21,6 +21,10 @@ test("seeds five sample releases once", async () => {
   const signal = first.find((release) => release.title === "Signal Fire");
   assert.equal(signal.status, "Ordered");
   assert.equal(signal.orderDate, "");
+  assert.equal(signal.kind, "new release");
+  assert.equal(signal.barcode, "");
+  assert.equal(signal.orderRef, "");
+  assert.equal(signal.unitCost, "");
   assert.equal(first.find((release) => release.title === "Wetlands").orderDate, "");
   const again = await db.listReleases();
   assert.equal(again.length, 5);
@@ -205,6 +209,56 @@ test("legacy Advertise stays stored and lists with Advertised", async () => {
 
   assert.equal(await db.deleteRelease(legacy.id), true);
   assert.equal(await db.deleteRelease(advertised.id), true);
+});
+
+test("reorders stay out of the new-release list and the ready list", async () => {
+  const before = await db.listReleases();
+  const reorder = await db.createRelease({
+    title: "Rumours",
+    artist: "Fleetwood Mac",
+    distributor: "Alliance",
+    format: "LP",
+    streetDate: "1977-02-04",
+    eta: "2026-12-20",
+    qtyOrdered: 2,
+    status: "Ordered",
+    notes: "",
+    kind: "reorder",
+    barcode: "081227941234",
+    orderRef: "PO-9",
+    unitCost: "7.25",
+  });
+  assert.equal(reorder.kind, "reorder");
+  assert.equal(reorder.barcode, "081227941234");
+
+  const board = await db.listReleases();
+  assert.equal(board.length, before.length);
+  assert.ok(board.every((release) => release.kind === "new release"));
+  assert.ok(board.every((release) => release.id !== reorder.id));
+
+  const ready = await db.listReleases({ ready: true });
+  assert.ok(ready.every((release) => release.id !== reorder.id));
+
+  const filed = await db.listReleases({ kind: "reorder" });
+  assert.ok(filed.some((release) => release.id === reorder.id));
+  assert.ok(filed.every((release) => release.kind === "reorder"));
+
+  const open = await db.listReleases({ onOrder: true });
+  assert.ok(open.some((release) => release.id === reorder.id));
+  assert.ok(open.some((release) => release.title === "Signal Fire"));
+  assert.ok(open.some((release) => release.title === "Night Bus"));
+  assert.ok(open.every((release) => release.status === "Ordered" || release.status === "ETA / In transit"));
+  assert.equal(open.find((release) => release.id === reorder.id).qtyOrdered, 2);
+  assert.equal(open.find((release) => release.id === reorder.id).orderDate, reorder.orderDate);
+
+  const received = await db.updateRelease(reorder.id, { status: "Received" });
+  assert.equal(received.kind, "reorder");
+  const stillOpen = await db.listReleases({ onOrder: true });
+  assert.ok(stillOpen.every((release) => release.id !== reorder.id));
+  const after = await db.listReleases();
+  assert.ok(after.every((release) => release.id !== reorder.id));
+
+  assert.equal(await db.deleteRelease(reorder.id), true);
 });
 
 test("the sample bin-location note is not shown", async () => {
