@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DISTRIBUTORS,
   FORMATS,
@@ -13,6 +13,7 @@ import {
   statusIndex,
 } from "../lib/constants.js";
 import { applyOrderDate, binsSchedule, formatOrderLabel } from "../lib/dates.js";
+import OrdersPanel from "./OrdersPanel.js";
 
 const EMPTY_FORM = {
   title: "",
@@ -195,6 +196,7 @@ export default function FloorApp() {
   const [tab, setTab] = useState("releases");
   const [releases, setReleases] = useState([]);
   const [reorders, setReorders] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [distributor, setDistributor] = useState("all");
   const [orderStatus, setOrderStatus] = useState("open");
@@ -210,6 +212,8 @@ export default function FloorApp() {
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
+  const [orderFormOpen, setOrderFormOpen] = useState(false);
+  const openOrderForm = useRef(null);
 
   function notify(message) {
     setToast(message);
@@ -217,29 +221,34 @@ export default function FloorApp() {
   }
 
   async function load({ silent = false } = {}) {
-    const [boardResponse, orderResponse] = await Promise.all([
+    const [boardResponse, orderResponse, headersResponse] = await Promise.all([
       fetch("/api/releases"),
       fetch("/api/releases?kind=reorder"),
+      fetch("/api/orders"),
     ]);
-    if (boardResponse.status === 401 || orderResponse.status === 401) {
+    if (boardResponse.status === 401 || orderResponse.status === 401 || headersResponse.status === 401) {
       setUnlocked(false);
       return;
     }
-    if (!boardResponse.ok || !orderResponse.ok) {
-      if (!silent) setLoadError(await errorMessage(boardResponse.ok ? orderResponse : boardResponse));
+    if (!boardResponse.ok || !orderResponse.ok || !headersResponse.ok) {
+      const failed = !boardResponse.ok ? boardResponse : (!orderResponse.ok ? orderResponse : headersResponse);
+      if (!silent) setLoadError(await errorMessage(failed));
       return;
     }
     const board = await boardResponse.json();
-    const orders = await orderResponse.json();
+    const reorderData = await orderResponse.json();
+    const headerData = await headersResponse.json();
     setReleases(sortReleases((board.releases || []).filter((release) => rowKind(release) !== "reorder")));
-    setReorders(sortReorders(orders.releases || []));
+    setReorders(sortReorders(reorderData.releases || []));
+    setOrders(headerData.orders || []);
     setLoadError("");
   }
 
   function selectTab(next) {
     setTab(next);
     const url = new URL(window.location.href);
-    if (next === "orders") url.searchParams.set("tab", "on-order");
+    if (next === "on-order") url.searchParams.set("tab", "on-order");
+    else if (next === "orders") url.searchParams.set("tab", "orders");
     else url.searchParams.delete("tab");
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   }
@@ -254,7 +263,7 @@ export default function FloorApp() {
         setPinRequired(Boolean(session.pinRequired));
         setUnlocked(Boolean(session.unlocked));
         const requested = new URLSearchParams(window.location.search).get("tab");
-        setTab(requested === "on-order" ? "orders" : "releases");
+        setTab(requested === "on-order" ? "on-order" : requested === "orders" ? "orders" : "releases");
         if (session.unlocked) await load();
       } catch {
         if (!cancel) setLoadError("Could not reach the floor board.");
@@ -270,17 +279,17 @@ export default function FloorApp() {
   useEffect(() => {
     if (!unlocked) return undefined;
     const timer = window.setInterval(() => {
-      if (!form) load({ silent: true });
+      if (!form && !orderFormOpen) load({ silent: true });
     }, 20000);
     const onFocus = () => {
-      if (!form) load({ silent: true });
+      if (!form && !orderFormOpen) load({ silent: true });
     };
     window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [unlocked, form]);
+  }, [unlocked, form, orderFormOpen]);
 
   useEffect(() => {
     if (!sheet && !form) return undefined;
@@ -399,6 +408,7 @@ export default function FloorApp() {
     setUnlocked(false);
     setReleases([]);
     setReorders([]);
+    setOrders([]);
     setSheet(null);
     setForm(null);
   }
@@ -471,7 +481,11 @@ export default function FloorApp() {
   function openCreate() {
     setFormError("");
     setConfirmDelete(false);
-    setForm({ mode: "create", ...(tab === "orders" ? EMPTY_REORDER : EMPTY_FORM) });
+    if (tab === "orders") {
+      openOrderForm.current?.();
+      return;
+    }
+    setForm({ mode: "create", ...(tab === "on-order" ? EMPTY_REORDER : EMPTY_FORM) });
   }
 
   function openEdit(release) {
@@ -615,7 +629,7 @@ export default function FloorApp() {
           className="icon-btn primary"
           type="button"
           onClick={openCreate}
-          aria-label={tab === "orders" ? "Add reorder" : "Add release"}
+          aria-label={tab === "orders" ? "Add order" : tab === "on-order" ? "Add reorder" : "Add release"}
         >
           +
         </button>
@@ -634,11 +648,20 @@ export default function FloorApp() {
         <button
           type="button"
           role="tab"
+          aria-selected={tab === "on-order"}
+          className={tab === "on-order" ? "on" : ""}
+          onClick={() => selectTab("on-order")}
+        >
+          On order{openOrderCount ? ` ${openOrderCount}` : ""}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === "orders"}
           className={tab === "orders" ? "on" : ""}
           onClick={() => selectTab("orders")}
         >
-          On order{openOrderCount ? ` ${openOrderCount}` : ""}
+          Orders{orders.filter((order) => !order.received).length ? ` ${orders.filter((order) => !order.received).length}` : ""}
         </button>
       </div>
 
@@ -646,13 +669,36 @@ export default function FloorApp() {
         className="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder={tab === "orders" ? "Search title, artist, or barcode" : "Search title or artist"}
-        aria-label={tab === "orders" ? "Search title, artist, or barcode" : "Search title or artist"}
+        placeholder={
+          tab === "orders"
+            ? "Search vendor, order #, tracking, or notes"
+            : tab === "on-order"
+              ? "Search title, artist, or barcode"
+              : "Search title or artist"
+        }
+        aria-label={
+          tab === "orders"
+            ? "Search vendor, order number, tracking, or notes"
+            : tab === "on-order"
+              ? "Search title, artist, or barcode"
+              : "Search title or artist"
+        }
       />
 
       {loadError ? <p className="banner">{loadError}</p> : null}
 
       {tab === "orders" ? (
+        <OrdersPanel
+          orders={orders}
+          query={query}
+          notify={notify}
+          onAuthLost={() => setUnlocked(false)}
+          onOrdersChange={setOrders}
+          openCreateRef={openOrderForm}
+          onBusyChange={setOrderFormOpen}
+          onClearQuery={() => setQuery("")}
+        />
+      ) : tab === "on-order" ? (
         <>
           <div className="filters">
             <div className="scroller" role="toolbar" aria-label="Filter reorders by status">
