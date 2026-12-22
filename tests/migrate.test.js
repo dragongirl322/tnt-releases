@@ -144,3 +144,38 @@ test("migration can run again without rewriting rows", async () => {
   const all = await db.listReleases();
   assert.equal(all.length, 3);
 });
+
+test("legacy databases gain an orders table without rewriting releases", async () => {
+  const before = await db.listReleases();
+  assert.equal(before.length, 3);
+  const empty = await db.listOrders();
+  assert.equal(empty.length, 0);
+
+  const created = await db.createOrder({
+    vendor: "Alliance",
+    orderNumber: "LEG-1",
+    total: "40.00",
+    orderDate: "2026-12-02",
+    eta: "",
+    shipTo: "store",
+    trackingNumber: "",
+    invoicePrinted: false,
+    received: false,
+    notes: "Added after the old board.",
+  });
+  assert.equal(created.vendor, "Alliance");
+  assert.equal(created.received, false);
+
+  const reader = new DatabaseSync(file);
+  reader.exec("PRAGMA busy_timeout = 3000;");
+  const tables = reader.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get();
+  const stored = reader.prepare("SELECT status, order_date FROM releases WHERE id = ?").get("legacy-advertise");
+  reader.close();
+  assert.equal(tables.name, "orders");
+  assert.equal(stored.status, "Advertise");
+  assert.equal(stored.order_date, null);
+
+  const after = await db.listReleases();
+  assert.equal(after.length, 3);
+  assert.equal(after.find((release) => release.id === "legacy-advertise").status, "Advertise");
+});

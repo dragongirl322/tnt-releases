@@ -20,6 +20,16 @@ Moving a title to **Ordered** records today's date in Pacific time (America/Los_
 
 **On order** is the second tab (`/?tab=on-order`). It is the ledger of catalog reorders from Alliance, URP, and Sub Pop. Open shows rows still in Ordered or ETA / In transit. All shows every reorder, including ones that have been received. The status dropdown on the card works the same way. A barcode, the distributor's order reference, and a unit cost can be saved from Edit. A barcode also shows on a New releases card once one is saved there. Existing cards with no barcode look the same as before.
 
+## Orders
+
+**Orders** is the third tab (`/?tab=orders`). It tracks whole distributor orders: vendor, order number, total, order date, ETA, ship-to (store or home), tracking number, invoice printed, and whether the order itself has been received. Alliance, URP, and Sub Pop are quick picks. Other vendors can be typed in.
+
+The default view is **Open**, so received orders stay saved without crowding the active list. **Received** and **All** are one tap away. Filter by vendor or ship-to, or search vendor, order number, tracking number, and notes.
+
+Each card has one-tap toggles for **Invoice printed** and **Order received**. Marking a whole order received does not change any title's stage on New releases or On order. Titles whose distributor and order reference match the vendor and order number show on the order as linked titles.
+
+A vendor plus a non-empty order number can be saved only once, compared without regard to case or extra space. Orders with a blank order number can repeat.
+
 ## Deploy on Railway from GitHub
 
 The app is set up for [Railway](https://railway.com) to build with the included `Dockerfile` (Node 22). Nixpacks also works if you switch the builder; see `nixpacks.toml`.
@@ -89,6 +99,9 @@ SYNC_TOKEN=
 | POST | `/api/releases/upsert` | Create or update an order line. Requires `SYNC_TOKEN`. |
 | PATCH | `/api/releases/:id` | Edit fields or move the stage. |
 | DELETE | `/api/releases/:id` | Remove a release. |
+| GET | `/api/orders` | Whole distributor orders, including linked titles. |
+| POST | `/api/orders` | Add a whole order. |
+| PATCH | `/api/orders/:id` | Edit a whole order, including invoice printed and received. |
 
 Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and POST accept that field. A blank `orderDate` clears it. Moving a title to `Ordered` without sending `orderDate` records today's Pacific date. Sending `orderDate` always wins. Later stage changes leave the saved date in place.
 
@@ -96,9 +109,11 @@ Each release includes `orderDate` (`YYYY-MM-DD`, or `""` when unset). PATCH and 
 
 `extraMonth` is an optional boolean. `true` makes the move-to-bins date the street date plus 4 months instead of 3. Omitting it on PATCH leaves the saved value. New titles default to `false`.
 
-When `STORE_PIN` is set, release routes return 401 until the session cookie is present or the request sends a matching `X-Store-Pin` header. Vinyl Scout sends `RELEASES_STORE_PIN` as that header. A wrong header uses the same try limit as the login form. The iPad login and the cookie are unchanged.
+When `STORE_PIN` is set, release routes and order routes return 401 until the session cookie is present or the request sends a matching `X-Store-Pin` header. Vinyl Scout sends `RELEASES_STORE_PIN` as that header. A wrong header uses the same try limit as the login form. The iPad login and the cookie are unchanged.
 
-`GET /api/releases` and `GET /api/releases?ready=1` return the same rows they did before. Reorders are left out. Each release also has `kind` (`new release` or `reorder`), `barcode` (digits, or `""`), `orderRef` (the distributor's order reference, or `""`), and `unitCost` (a dollar string like `"8.45"`, or `""`). Older rows are `new release` with those three strings empty. Existing fields are unchanged.
+`GET /api/releases` and `GET /api/releases?ready=1` return the same rows they did before. Reorders are left out. Each release also has `kind` (`new release` or `reorder`), `barcode` (digits, or `""`), `orderRef` (the distributor's order reference, or `""`), and `unitCost` (a dollar string like `"8.45"`, or `""`). Older rows are `new release` with those three strings empty. Existing fields are unchanged. Whole orders live on `/api/orders` and do not change those lists.
+
+Each order includes `vendor`, `orderNumber`, `total` (a dollar string like `"248.50"`, or `""`), `orderDate`, `eta`, `shipTo` (`store` or `home`), `trackingNumber`, `invoicePrinted`, `received`, `receivedAt` (an ISO timestamp, or `""`), `notes`, `linkedCount`, and `linkedTitles`. `receivedAt` is set when `received` is turned on and cleared when it is turned off. Marking an order received does not change title stages.
 
 `kind=all` returns both kinds. Any other list, including `status` and `ready=1`, stays on new releases unless `onOrder=1` is set.
 

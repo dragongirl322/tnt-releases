@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isIsoDate, isReleaseId, parseRelease } from "../lib/validate.js";
+import { isIsoDate, isOrderId, isReleaseId, parseOrder, parseRelease } from "../lib/validate.js";
 
 const sample = {
   title: "Cedar & Salt",
@@ -120,4 +120,18 @@ test("kind, barcode, order reference, and unit cost are optional", () => {
 test("release ids stay url-safe", () => {
   assert.equal(isReleaseId("seed-cedar-salt"), true);
   assert.equal(isReleaseId("../etc"), false);
+  assert.equal(isOrderId("seed-cedar-salt"), true);
+});
+
+test("whole orders accept free-text vendors and optional totals", () => {
+  const parsed = parseOrder({ vendor: "Sub Pop" });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value.vendor, "Sub Pop");
+  assert.equal(parsed.value.shipTo, "store");
+  assert.equal(parsed.value.total, "");
+  assert.equal(parsed.value.invoicePrinted, false);
+
+  const patch = parseOrder({ invoicePrinted: 1, received: 0 }, { partial: true });
+  assert.equal(patch.ok, true);
+  assert.deepEqual(patch.value, { invoicePrinted: true, received: false });
 });
